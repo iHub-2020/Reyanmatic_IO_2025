@@ -2,7 +2,7 @@ name: build-m5
 on:
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: build-m5
   cancel-in-progress: false
@@ -63,10 +63,12 @@ jobs:
       - name: Verify M5 image
         working-directory: /workdir/openwrt
         run: bash "$ASSETS/m5/verify.sh"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: NanoPi-M5-TF-AC200
-          if-no-files-found: error
-          path: |
-            /workdir/openwrt/bin/targets/rockchip/armv8/*nanopi-m5-squashfs-sysupgrade.img.gz
-            /workdir/openwrt/bin/targets/rockchip/armv8/M5.sha256
+      - name: Publish M5 microSD firmware
+        env:
+          GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
+        run: |
+          tag="OpenWrt-M5-$(date +%Y.%m.%d-%H%M)"
+          out=/workdir/openwrt/bin/targets/rockchip/armv8
+          gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" \
+            --notes 'NanoPi M5 · MicroSD · AC200 (RTL8822CS). 首版待真机验证。请先备份，仅写入备用 MicroSD 卡。默认 LAN 为 172.26.0.1，2 号口。' \
+            "$out/openwrt-rockchip-armv8-friendlyarm_nanopi-m5-squashfs-sysupgrade.img.gz" "$out/M5.sha256"
