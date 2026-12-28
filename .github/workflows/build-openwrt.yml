@@ -16,6 +16,7 @@ on:
           - all
           - x86-r2s
           - r5c
+          - m5
   repository_dispatch:
     types: [Build_OpenWrt_Official]
 
@@ -36,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: ${{ fromJSON(inputs.targets == 'x86-r2s' && '["x86_64","R2S"]' || inputs.targets == 'r5c' && '["R5C"]' || '["x86_64","R2S","R5C"]') }}
+        name: ${{ fromJSON(inputs.targets == 'x86-r2s' && '["x86_64","R2S"]' || inputs.targets == 'r5c' && '["R5C"]' || inputs.targets == 'm5' && '["M5"]' || '["x86_64","R2S","R5C","M5"]') }}
 
     steps:
       - name: Checkout
@@ -47,6 +48,7 @@ jobs:
         with:
           repository: ${{ vars.SOURCE_REPO }}
           token: ${{ secrets.SOURCE_REPO_TOKEN }}
+          persist-credentials: false
           path: _source
           sparse-checkout: image-build
 
@@ -102,6 +104,15 @@ jobs:
         run: |
           UPSTREAM="_source/image-build/OpenWrt"
           [ -e ${UPSTREAM}/${FEEDS_CONF} ] && cp ${UPSTREAM}/${FEEDS_CONF} openwrt/feeds.conf.default
+          if [[ "${{ matrix.name }}" == M5 ]]; then
+            cd openwrt
+            # Match the board backport to its tested 25.12 base.
+            base=446ac3d79a80a3c0097c1e357f45537c3b095c2d
+            git cat-file -e "$base^{commit}" || git fetch --no-tags origin "$base"
+            git checkout --detach "$base"
+            bash "$GITHUB_WORKSPACE/$UPSTREAM/m5/prepare.sh" > "$RUNNER_TEMP/board.log" 2>&1
+            exit 0
+          fi
           chmod +x ${UPSTREAM}/diy-part1.sh
           cd openwrt
           $GITHUB_WORKSPACE/${UPSTREAM}/diy-part1.sh >/dev/null 2>&1 || { echo "feeds step failed"; exit 1; }
@@ -123,6 +134,9 @@ jobs:
             x86_64) diy_part=diy-part2.sh ;;
             R2S) diy_part=diy-part3.sh ;;
             R5C) diy_part=diy-part4.sh ;;
+            M5) diy_part=diy-part5.sh
+                rm -f openwrt/files/etc/init.d/reyan-wifi-pin-macaddr openwrt/files/etc/uci-defaults/97-wifi-macaddr-fallback
+                ;;
           esac
           cp ${UPSTREAM}/${{ matrix.name }}.config openwrt/.config
           chmod +x ${UPSTREAM}/$diy_part
@@ -133,6 +147,9 @@ jobs:
         run: |
           cd openwrt
           make defconfig
+          if [[ "${{ matrix.name }}" == M5 ]]; then
+            python3 "$GITHUB_WORKSPACE/_source/image-build/OpenWrt/m5/check.py"
+          fi
           make download -j8 >/dev/null 2>&1
           find dl -maxdepth 1 -type f -size -1024c -exec rm -f {} \; 2>/dev/null || true
 
@@ -152,6 +169,11 @@ jobs:
           [ -s DEVICE_NAME ] && echo "DEVICE_NAME=_$(cat DEVICE_NAME)" >> $GITHUB_ENV
           echo "FILE_DATE=_$(date +"%Y%m%d%H%M")" >> $GITHUB_ENV
 
+      - name: Verify M5 image
+        if: matrix.name == 'M5'
+        working-directory: /workdir/openwrt
+        run: bash "$GITHUB_WORKSPACE/_source/image-build/OpenWrt/m5/verify.sh"
+
       - name: Post-process images
         if: steps.compile.outputs.status == 'success' && matrix.name == 'x86_64'
         run: |
@@ -170,6 +192,9 @@ jobs:
           case "${{ matrix.name }}" in
             x86_64)
               find . -type f ! \( -name '*.qcow2' -o -name '*.img.gz' -o -name '*.vmdk' -o -name '*.vdi' \) -delete
+              ;;
+            M5)
+              find . -type f ! -name '*nanopi-m5-squashfs-sysupgrade.img.gz' ! -name M5.sha256 -delete
               ;;
             R2S)
               find . -type f ! -name '*.img.gz' -delete
@@ -211,7 +236,7 @@ jobs:
           files: ${{ env.FIRMWARE_DIR }}/*
 
       - name: Delete old workflow runs
-        if: steps.compile.outputs.status == 'success'
+        if: steps.compile.outputs.status == 'success' && matrix.name != 'M5'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
@@ -221,7 +246,7 @@ jobs:
             xargs -I{} gh run delete {} --repo ${{ github.repository }} 2>/dev/null || true
 
       - name: Remove old Releases
-        if: steps.compile.outputs.status == 'success'
+        if: steps.compile.outputs.status == 'success' && matrix.name != 'M5'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
