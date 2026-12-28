@@ -15,7 +15,6 @@ on:
         options:
           - all
           - x86-r2s
-          - r5c
           - m5
   repository_dispatch:
     types: [Build_OpenWrt_Official]
@@ -37,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: ${{ fromJSON(inputs.targets == 'x86-r2s' && '["x86_64","R2S"]' || inputs.targets == 'r5c' && '["R5C"]' || inputs.targets == 'm5' && '["M5"]' || '["x86_64","R2S","R5C","M5"]') }}
+        name: ${{ fromJSON(inputs.targets == 'x86-r2s' && '["x86_64","R2S"]' || inputs.targets == 'm5' && '["M5"]' || '["x86_64","R2S","M5"]') }}
 
     steps:
       - name: Checkout
@@ -133,7 +132,6 @@ jobs:
           case "${{ matrix.name }}" in
             x86_64) diy_part=diy-part2.sh ;;
             R2S) diy_part=diy-part3.sh ;;
-            R5C) diy_part=diy-part4.sh ;;
             M5) diy_part=diy-part5.sh
                 rm -f openwrt/files/etc/init.d/reyan-wifi-pin-macaddr openwrt/files/etc/uci-defaults/97-wifi-macaddr-fallback
                 ;;
@@ -199,9 +197,6 @@ jobs:
             R2S)
               find . -type f ! -name '*.img.gz' -delete
               ;;
-            R5C)
-              find . -type f ! -name '*.img.gz' -delete
-              ;;
           esac
           echo "FIRMWARE_DIR=$PWD" >> $GITHUB_ENV
           echo "status=success" >> $GITHUB_OUTPUT
@@ -251,7 +246,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
         run: |
-          # 只清理本构建线（OpenWrt-*）的旧版，避免顶掉另一条线；每线保留 12 个（6 轮 x 双机型）
+          # 只清理本构建线（OpenWrt-*）的旧版，避免顶掉另一条线；保留 12 个（4 轮 × 3 款机型）
           gh release list --repo ${{ github.repository }} --limit 100 \
             --json tagName -q '[.[] | select(.tagName | startswith("OpenWrt-"))] | .[12:] | .[].tagName' | \
             while read -r tag; do
