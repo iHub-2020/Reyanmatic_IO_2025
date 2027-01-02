@@ -14,7 +14,7 @@ on:
         default: all
         options:
           - all
-          - x86-r2s
+          - x86
           - m5
   repository_dispatch:
     types: [Build_OpenWrt_Official]
@@ -36,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: ${{ fromJSON(inputs.targets == 'x86-r2s' && '["x86_64","R2S"]' || inputs.targets == 'm5' && '["M5"]' || '["x86_64","R2S","M5"]') }}
+        name: ${{ fromJSON(inputs.targets == 'x86' && '["x86_64"]' || inputs.targets == 'm5' && '["M5"]' || '["x86_64","M5"]') }}
 
     steps:
       - name: Checkout
@@ -131,7 +131,6 @@ jobs:
           [ -d ${UPSTREAM}/files ] && cp -rf ${UPSTREAM}/files openwrt/files
           case "${{ matrix.name }}" in
             x86_64) diy_part=diy-part2.sh ;;
-            R2S) diy_part=diy-part3.sh ;;
             M5) diy_part=diy-part5.sh
                 rm -f openwrt/files/etc/init.d/reyan-wifi-pin-macaddr openwrt/files/etc/uci-defaults/97-wifi-macaddr-fallback
                 ;;
@@ -193,9 +192,6 @@ jobs:
               ;;
             M5)
               find . -type f ! -name '*nanopi-m5-squashfs-sysupgrade.img.gz' ! -name M5.sha256 -delete
-              ;;
-            R2S)
-              find . -type f ! -name '*.img.gz' -delete
               ;;
           esac
           echo "FIRMWARE_DIR=$PWD" >> $GITHUB_ENV
